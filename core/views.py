@@ -42,13 +42,13 @@ from geojson import FeatureCollection
 from taggit.utils import edit_string_for_tags
 
 from .forms import LoginForm, SignUpForm
+from . import kmr
 from .models import (AccessToken, Annotation, Comment, CustomTag, Feedback,
-                     KMRLamningType, Lamning, LamningWikipediaLink, UserDetails)
-from .utilities import (JsonApiResponse, UpstreamTimeoutExeption,
-                        create_meta_description, fetch_raa_lamning_for_view,
-                        get_soch_search_result, is_possible_raa_id, is_raa_id,
-                        ld_wrap_graph, observation_types_defination,
-                        replace_url_parameter, tag_parser)
+                     KMRLamning, KMRLamningType, Lamning, LamningWikipediaLink, UserDetails)
+from .utilities import (JsonApiResponse, create_meta_description,
+                        is_possible_raa_id, ld_wrap_graph,
+                        observation_types_defination, replace_url_parameter,
+                        tag_parser)
 
 
 def get_access_token_from_request(request):
@@ -857,19 +857,14 @@ def tag_jsonld(request, slug):
 def raa_lamning(request, record_id):
     """View for displaying a single lamning from KMR."""
     try:
-        lamning = fetch_raa_lamning_for_view(record_id)
-    except Http404:
-        response = HttpResponse()
-        response.status_code = 404
-        response.content = "Kunde inte hitta någon lämning ifrån Riksantikvarieämbetet med den identifieraren."
-        return response
-    except UpstreamTimeoutExeption:
-        response = HttpResponse()
-        response.status_code = 504
-        response.content = "Kunde inte hämta infromation ifrån Riksantikvarieämbetet."
-        return response
+        lamning = kmr.get_lamning(record_id)
+    except Exception as e:
+        sentry_sdk.capture_exception(e)
+        return HttpResponse("Kunde inte hämta infromation ifrån Riksantikvarieämbetet.", status=504)
+    if lamning is None:
+        return HttpResponse("Kunde inte hitta någon lämning ifrån Riksantikvarieämbetet med den identifieraren.", status=404)
 
-    context = {**lamning}
+    context = kmr.view_context(lamning)
     context["comments"] = Comment.objects.filter(hidden=False).filter(raa_lamning=record_id).order_by("created_time")
     wikipedia = LamningWikipediaLink.objects.filter(kmr_lamning=record_id).first()
     annotations = Annotation.objects.filter(subject=record_id)
@@ -1013,46 +1008,31 @@ def observationtypes_jsonld(request):
 
 def l_number_redirection(request, l_number):
     """View for redirecting L-numbers to the correct page."""
-    r = requests.post(
-        "https://app.raa.se/open/fornsok/proxy/api/lamning/search/lamning",
-        json={"criteria": {"lamningsnummer_eller_raa_nummer": [l_number]}},
-    )
+    lamning = kmr.find_by_number(l_number)
+    if lamning is None:
+        raise Http404
 
-    response_data = r.json()
-
-    try:
-        if response_data["total_size"] != 1:
-            raise Http404
-        elif request.GET.get("target") == "kulturarvsdata":
-            # NOTE: this is used by external apps and or reconcilliation services
-            uuid = response_data["results"][0]["lamning_id"]
-            return redirect(f"https://kulturarvsdata.se/raa/lamning/{uuid}")
-        else:
-            uuid = response_data["results"][0]["lamning_id"]
-            return redirect(reverse(viewname="raa_lamning", kwargs={"record_id": uuid}))
-    except KeyError as e:
-        raise Http404 from e
+    if request.GET.get("target") == "kulturarvsdata":
+        # NOTE: this is used by external apps and or reconcilliation services
+        return redirect(f"https://kulturarvsdata.se/raa/lamning/{lamning.uuid}")
+    return redirect(reverse(viewname="raa_lamning", kwargs={"record_id": lamning.uuid}))
 
 
 def identification_resolver(request, identifier):
     """'View for resolving KMR identifiers to a specific record"""
     l_number_regex = re.compile(r"^L\d{4}:\d+$")
 
-    if is_raa_id(identifier):
-        result = identifier
-    elif l_number_regex.match(identifier):
-        r = requests.post(
-            "https://app.raa.se/open/fornsok/proxy/api/lamning/search/lamning",
-            json={"criteria": {"lamningsnummer_eller_raa_nummer": [identifier]}},
-        )
-
-        response_data = r.json()
-        try:
-            result = response_data["results"][0]["lamning_id"]
-        except (KeyError, IndexError) as e:
-            raise Http404 from e
-    else:
+    try:
+        if l_number_regex.match(identifier):
+            lamning = kmr.find_by_number(identifier)
+        else:
+            lamning = kmr.get_lamning(identifier)
+    except Exception as e:
+        sentry_sdk.capture_exception(e)
+        return HttpResponse("Kunde inte hämta infromation ifrån Riksantikvarieämbetet.", status=504)
+    if lamning is None:
         raise Http404
+    result = lamning.uuid
 
     if request.GET.get("target") == "kulturarvsdata":
         url = f"https://kulturarvsdata.se/raa/lamning/{result}"
@@ -1086,43 +1066,24 @@ class RaaTypeView(generic.DetailView):
 
     model = KMRLamningType
     template_name = "core/raa_type.html"
-    page = 1
 
     def get_context_data(self, **kwargs):
-        # TODO catch upstream errors
-        object_list = get_soch_search_result(
-            f'itemClassName="{self.object.name}" AND serviceName="kmr_lamningar"', offset=(self.page - 1) * 100
-        )
-        total_size = object_list["total"]
-        context = super(RaaTypeView, self).get_context_data(object_list=object_list["results"], **kwargs)
+        lamningar = KMRLamning.objects.filter(lamningstyp_id=self.object.raa_id, status="active").order_by("lamningsnummer")
+        paginator = Paginator(lamningar, 100)
+        page_obj = paginator.get_page(self.request.GET.get("sida"))
+        object_list = [
+            {"id": l.uuid, "type": self.object.name, "label": l.lamningsnummer, "description": l.description}
+            for l in page_obj
+        ]
+
+        context = super().get_context_data(object_list=object_list, **kwargs)
         context["description"] = create_meta_description(self.object.description)
         context["title"] = self.object.name
-
-        total_number_of_pages = total_size // 100 + 1
-        current_page = self.page
-        context["paginator"] = {}
-        context["page_obj"] = {}
-        context["page_obj"]["paginator"] = {}
-        context["page_obj"]["paginator"]["num_pages"] = total_number_of_pages
-        context["page_obj"]["number"] = current_page
-        context["paginator"]["count"] = total_number_of_pages
-        if current_page > 1:
-            context["canonical"] = f"/raa/typer/{self.object.slug}?sida={current_page}"
-            context["page_obj"]["previous_page_number"] = current_page - 1
-            context["page_obj"]["has_previous"] = True
-        else:
-            context["page_obj"]["previous_page_number"] = None
-            context["page_obj"]["has_previous"] = False
-
-        if current_page < total_number_of_pages:
-            context["page_obj"]["next_page_number"] = current_page + 1
-            context["page_obj"]["has_next"] = True
+        context["paginator"] = paginator
+        context["page_obj"] = page_obj
+        if page_obj.number > 1:
+            context["canonical"] = f"/raa/typer/{self.object.slug}?sida={page_obj.number}"
         return context
-
-    def get_queryset(self):
-        self.page = int(self.request.GET.get("sida", 1))
-
-        return super(RaaTypeView, self).get_queryset()
 
 
 @require_POST

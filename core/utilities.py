@@ -1,14 +1,10 @@
-import json
 from json.decoder import JSONDecodeError
 from urllib.parse import ParseResult, parse_qs, urlencode, urlparse
 from uuid import UUID
 
 import geojson
-import sentry_sdk as sentry
-import requests
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.http import Http404
 from django.http.response import JsonResponse
 from hashids import Hashids
 from taggit.utils import _parse_tags
@@ -152,19 +148,6 @@ def is_possible_raa_id(identifier: str):
     return False
 
 
-def is_raa_id(identifier: str):
-    """Checks if a given string is a UUID used by RAÄ by issuing a HTTP HEAD request to kulturarvsdata.se"""
-    if not is_possible_raa_id(identifier):
-        return False
-    try:
-        r = requests.head(f"https://kulturarvsdata.se/raa/lamning/{identifier}")
-    except requests.exceptions.ConnectionError:
-        return False
-    if r.status_code == 200:
-        return True
-    return False
-
-
 def create_meta_description(description: str) -> str:
     """Ensures a string is no longer than 150, so that it can be used in meta:desc elements"""
     if len(description) <= 150:
@@ -207,39 +190,6 @@ def fix_raa_record_description(description: str) -> str:
     return description
 
 
-def fetch_raa_lamning(uuid):
-    """Fetches a RAA lamning. Returns false if the lamning does not exist. Raises an error if RAA services can't be accessed."""
-
-    if not is_possible_raa_id(uuid):
-        return False
-
-    try:
-        r = requests.get(f"https://app.raa.se/open/fornsok/api/lamning/lamning/{uuid}")
-        raa_data = r.json()
-    except requests.exceptions.RequestException as e:
-        raise Exception("RAA services are not available.") from e
-
-    if r.status_code == 404:
-        return False
-
-    try:
-        raa_data["beskrivning"] = fix_raa_record_description(raa_data["beskrivning"])
-    except KeyError as e:
-        sentry.capture_exception(e)
-        raise Exception("Failed to find mandatory key.") from e
-
-    item = dict()
-    item["object"] = raa_data
-    item["geojson"] = json.dumps(raa_data["nuvarande_lage"]["geometri"])
-    item["description"] = create_meta_description(raa_data["beskrivning"])
-    item["author"] = raa_data["publicerad_av_organisation"]
-    item["uuid"] = raa_data["lamning_id"]
-
-    item["title"] = raa_lamning_title(raa_data)
-
-    return item
-
-
 def raa_lamning_title(raa_data: dict) -> str:
     """Creates a title for a RAÄ/KMR record from a Fornsök response."""
     title = f"""{raa_data['lamningstyp_namn']} ({raa_data['lamningsnummer']})"""
@@ -247,64 +197,6 @@ def raa_lamning_title(raa_data: dict) -> str:
     if len(raa_data["nuvarande_lage"]["geografisk_indelning"]["socken"]):
         title = f"""{title} {raa_data['nuvarande_lage']['geografisk_indelning']['socken'][0]['socken_namn']} socken, {raa_data['nuvarande_lage']['geografisk_indelning']['landskap'][0]['landskap_namn']}"""
     return title
-
-
-class UpstreamTimeoutExeption(Exception):
-    pass
-
-
-def fetch_raa_lamning_for_view(uuid):
-    """Fetches and RAÄ lamning while returning errors for use from a view."""
-    try:
-        lamning = fetch_raa_lamning(uuid)
-    except Exception as e:
-        raise UpstreamTimeoutExeption()
-
-    if not lamning:
-        raise Http404("Lamningen finns inte.")
-
-    return lamning
-
-
-def get_soch_search_result(query, offset=0, limit=100):
-    """Get search results from SOCH."""
-    url = "https://www.kulturarvsdata.se/ksamsok/api"
-    params = {
-        "method": "search",
-        "query": query,
-        "recordSchema": "presentation",
-        "startRecord": offset,
-        "hitsPerPage": limit,
-    }
-    headers = {
-        "Accept": "application/json",
-    }
-
-    try:
-        response = requests.get(url, params=params, headers=headers)
-        data = response.json()
-    except JSONDecodeError as e:
-        raise Exception("RAA services are not available.") from e
-
-    if response.status_code != 200:
-        raise Exception("RAA services are not available.")
-
-    formatted_data = {}
-    formatted_data["total"] = data["result"]["totalHits"]
-    formatted_data["results"] = []
-    for result in data["result"]["records"]["record"]:
-        formatted_data["results"].append(
-            {
-                "id": result["pres:item"]["pres:id"],
-                # if the description only consists of a number it will be converted to a number by the parser
-                # so we force it to be a string
-                "description": fix_raa_record_description(str(result["pres:item"]["pres:description"])),
-                "type": result["pres:item"]["pres:itemLabel"],
-                "label": result["pres:item"]["pres:idLabel"],
-            }
-        )
-
-    return formatted_data
 
 
 observation_types_defination = {

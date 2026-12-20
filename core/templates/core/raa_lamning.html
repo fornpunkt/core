@@ -85,12 +85,9 @@
 
 {% block scripts %}
 <script id="features" type="application/json">{{ geojson|safe }}</script>
-<script src="{% static 'proj4.js' %}"></script>
 <script src="{% static 'ol-v7.2.2.js' %}"></script>
 <script>
-const sweref_geojson = JSON.parse(document.querySelector('#features').textContent);
-proj4.defs('EPSG:3006','+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs');
-ol.proj.proj4.register(proj4);
+const kmr_geojson = JSON.parse(document.querySelector('#features').textContent);
 
 const OSMLayer = new ol.layer.Tile({
   source: new ol.source.OSM(),
@@ -99,11 +96,11 @@ const OSMLayer = new ol.layer.Tile({
 let zoom = 17;
 const vectorSource = new ol.source.Vector({
   format: new ol.format.GeoJSON({
-    dataProjection: 'EPSG:3006',
+    dataProjection: 'EPSG:4326',
     featureProjection: 'EPSG:3857'
   }),
 });
-const features = vectorSource.getFormat().readFeatures(sweref_geojson);
+const features = vectorSource.getFormat().readFeatures(kmr_geojson);
 vectorSource.addFeatures(features);
 
 const vectorLayer = new ol.layer.Vector({

@@ -5,6 +5,7 @@ and a database can be seeded from a dump (a manifest plus gzipped JSONL parts),
 read from a local path or a URL.
 """
 
+import copy
 import gzip
 import hashlib
 import json
@@ -17,11 +18,12 @@ from urllib.parse import urljoin
 
 import requests
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from pyproj import Transformer
 
 from .models import KMRLamning, KMRSeedPart, KMRSyncState
-from .utilities import fix_raa_record_description, raa_lamning_title
+from .utilities import create_meta_description, fix_raa_record_description, is_possible_raa_id, raa_lamning_title
 
 FORNSOK_URL = "https://app.raa.se/open/fornsok/api/lamning/lamning/{uuid}"
 DATAUTTAG_URL = "https://pub.raa.se/datauttag/lamningar"
@@ -97,6 +99,7 @@ def ingest(fornsok: dict, version=None) -> KMRLamning:
 
     defaults = {
         "lamningsnummer": fornsok["lamningsnummer"],
+        "raa_nummer": (fornsok.get("legacy") or {}).get("raa_nummer") or "",
         "lamningstyp_id": fornsok.get("lamningstyp_id"),
         "status": "active",
         "title": raa_lamning_title(fornsok),
@@ -120,6 +123,42 @@ def is_newer(uuid, version) -> bool:
         return True
     stored = KMRLamning.objects.filter(uuid=uuid).values_list("version", flat=True).first()
     return stored is None or stored < version
+
+
+# lookups
+
+def get_lamning(uuid):
+    """Returns the local copy of an active lamning. Lamningar not yet synced are fetched from Fornsök
+    and stored. Returns None if the lamning does not exist, raises if Fornsök can't be reached."""
+    if not is_possible_raa_id(uuid):
+        return None
+    lamning = KMRLamning.objects.filter(uuid=uuid).first()
+    if lamning is None:
+        try:
+            lamning = ingest(fetch_fornsok(uuid))
+        except RecordNotFound:
+            return None
+    return lamning if lamning.status == "active" else None
+
+
+def find_by_number(number):
+    """Finds an active lamning by its lamningsnummer (L1950:8166) or RAÄ-nummer (Årsunda 670)."""
+    matches = KMRLamning.objects.filter(status="active").filter(Q(lamningsnummer=number) | Q(raa_nummer=number))[:2]
+    return matches[0] if len(matches) == 1 else None
+
+
+def view_context(lamning: KMRLamning) -> dict:
+    """Context for templates and feeds, in the format previously built from a live Fornsök response."""
+    raa_data = copy.deepcopy(lamning.raw_fornsok)
+    raa_data["beskrivning"] = lamning.description
+    return {
+        "object": raa_data,
+        "geojson": lamning.geojson,
+        "description": create_meta_description(lamning.description),
+        "author": raa_data.get("publicerad_av_organisation"),
+        "uuid": str(lamning.uuid),
+        "title": lamning.title,
+    }
 
 
 # RAÄ APIs

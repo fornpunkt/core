@@ -1,6 +1,9 @@
 from django.test import TestCase
 from django.urls import reverse
 
+from core import kmr
+from core.tests.kmr.test_kmr import fornsok
+
 from ...models import LamningWikipediaLink
 
 
@@ -9,6 +12,7 @@ class KmrWikipediaLinkTest(TestCase):
     @classmethod
     def setUpTestData(cls):
         '''Tests that the wikipedia link is created correctly'''
+        kmr.ingest(fornsok('401055fc-e795-4e2c-8e34-c45dfde18e61'))
         cls.wikipedia_link = LamningWikipediaLink.objects.create(
             kmr_lamning='401055fc-e795-4e2c-8e34-c45dfde18e61',
             wikipedia='https://sv.wikipedia.org/wiki/Nyk%C3%B6pingshus',

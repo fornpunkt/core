@@ -392,6 +392,7 @@ class KMRLamning(models.Model):
 
     uuid = models.UUIDField(primary_key=True)
     lamningsnummer = models.CharField(max_length=32, db_index=True)
+    raa_nummer = models.CharField(max_length=300, blank=True, db_index=True)  # FMIS number, e.g. "Årsunda 670"
     lamningstyp_id = models.IntegerField(null=True, db_index=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="active")
 

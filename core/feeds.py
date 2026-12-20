@@ -5,8 +5,10 @@ from django.contrib.syndication.views import Feed
 from django.urls import reverse
 from django.utils.feedgenerator import Rss201rev2Feed
 
+from django.http import Http404
+
+from . import kmr
 from .models import Comment, CustomTag, Lamning, UserDetails
-from .utilities import fetch_raa_lamning_for_view
 
 
 class SimpleGeoRSSAtomFeed(Rss201rev2Feed):
@@ -146,7 +148,10 @@ class LamningCommentFeed(Feed):
 class RaaLamningCommentFeed(Feed):
     '''Comment feed for a given RAÄ lamning'''
     def get_object(self, request, record_id):
-        self.lamning = fetch_raa_lamning_for_view(record_id)
+        lamning = kmr.get_lamning(record_id)
+        if lamning is None:
+            raise Http404("Lamningen finns inte.")
+        self.lamning = kmr.view_context(lamning)
         self.url = reverse(viewname='raa_lamning', args=(self.lamning['uuid'],)) + '#kommentarer'
         return self.lamning
 

@@ -33,6 +33,8 @@ KMR lämningar are copied from RAÄ:s Fornsök API, with changes detected throug
  - `python manage.py kmr_seed --from <path or https URL to manifest.json>` imports a dump. Every part is checked against its sha256 before import and imported parts are skipped on re-runs. `--limit` imports a sample. Set `KMR_SEED_AUTH` to send an `Authorization` header.
  - `python manage.py kmr_sync_changes` applies changes since the last run. Run it daily after 04:00, when RAÄ has published the previous day's changes.
 
+The KMR lämning page, its comment feed, the type lists and the L-number/identifier resolvers read from the local copy. A lämning missing from it is fetched from Fornsök on first view and stored. L-number lookups and type lists only use the local copy, so seed before deploying to a new environment. The map still uses RAÄ:s WMS.
+
 ### Environment variables
  
 All variables have default values suitable for development.

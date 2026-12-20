@@ -1,8 +1,24 @@
+from unittest import mock
+
 from django.test import TestCase
 from django.urls import reverse
 
+from core import kmr
+from core.tests.kmr.test_kmr import fornsok
+
+
 class IdentificationResolverViewTest(TestCase):
     '''Tests the identification resolver API view'''
+
+    @classmethod
+    def setUpTestData(cls):
+        kmr.ingest(fornsok('13dfb99b-db36-4ac6-975c-1bc606dea81b', lamningsnummer='L2018:1200'))
+
+    def setUp(self):
+        # lamningar missing from the local copy are looked up in Fornsök
+        patcher = mock.patch.object(kmr, 'fetch_fornsok', side_effect=kmr.RecordNotFound)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_redirection_of_valid_lnumber(self):
         response = self.client.get(reverse('identification_resolver', kwargs={'identifier': 'L2018:1200'}))
