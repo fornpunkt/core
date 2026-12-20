@@ -235,14 +235,18 @@ def fetch_raa_lamning(uuid):
     item["author"] = raa_data["publicerad_av_organisation"]
     item["uuid"] = raa_data["lamning_id"]
 
-    # some lamnings have no geographic authorities as they are outside of Sweden (b65fe084-53f3-4ae4-8234-e1efb598e522)
-    item["title"] = f"""{raa_data['lamningstyp_namn']} ({raa_data['lamningsnummer']})"""
-    if len(raa_data["nuvarande_lage"]["geografisk_indelning"]["socken"]):
-        item["title"] = (
-            f"""{item['title']} {raa_data['nuvarande_lage']['geografisk_indelning']['socken'][0]['socken_namn']} socken, {raa_data['nuvarande_lage']['geografisk_indelning']['landskap'][0]['landskap_namn']}"""
-        )
+    item["title"] = raa_lamning_title(raa_data)
 
     return item
+
+
+def raa_lamning_title(raa_data: dict) -> str:
+    """Creates a title for a RAÄ/KMR record from a Fornsök response."""
+    title = f"""{raa_data['lamningstyp_namn']} ({raa_data['lamningsnummer']})"""
+    # some lamnings have no geographic authorities as they are outside of Sweden (b65fe084-53f3-4ae4-8234-e1efb598e522)
+    if len(raa_data["nuvarande_lage"]["geografisk_indelning"]["socken"]):
+        title = f"""{title} {raa_data['nuvarande_lage']['geografisk_indelning']['socken'][0]['socken_namn']} socken, {raa_data['nuvarande_lage']['geografisk_indelning']['landskap'][0]['landskap_namn']}"""
+    return title
 
 
 class UpstreamTimeoutExeption(Exception):

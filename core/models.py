@@ -383,3 +383,49 @@ class AccessToken(models.Model):
 
     def __str__(self):
         return f"{self.user} ({self.rights})"
+
+
+class KMRLamning(models.Model):
+    """Local copy of a lamning from RAÄ:s KMR, synced from the Fornsök API"""
+
+    STATUS_CHOICES = [("active", "Aktiv"), ("removed", "Utgått")]
+
+    uuid = models.UUIDField(primary_key=True)
+    lamningsnummer = models.CharField(max_length=32, db_index=True)
+    lamningstyp_id = models.IntegerField(null=True, db_index=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="active")
+
+    title = models.TextField()
+    description = models.TextField()  # cleaned with fix_raa_record_description
+
+    geojson = models.TextField()  # FeatureCollection in WGS84 (RFC 7946)
+    center_lat = models.FloatField(null=True)
+    center_lon = models.FloatField(null=True)
+
+    version = models.BigIntegerField(null=True)  # from the datauttag API
+    raw_fornsok = models.JSONField()  # unmodified Fornsök response, geometry in EPSG:3006
+
+    fetched_time = models.DateTimeField()
+    changed_time = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.title
+
+
+class KMRSeedPart(models.Model):
+    """A part of a KMR seed dump that has been fully imported"""
+
+    dump_id = models.CharField(max_length=64)
+    name = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64)
+    created_time = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["dump_id", "name"], name="unique_kmr_seed_part")]
+
+
+class KMRSyncState(models.Model):
+    """Key/value state for the KMR sync, e.g. the date to fetch changes from"""
+
+    key = models.CharField(max_length=64, unique=True)
+    value = models.TextField()
