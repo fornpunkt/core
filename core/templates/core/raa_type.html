@@ -24,9 +24,11 @@
     {% if object.other_comments %}<p itemprop="description"><strong>Övrigt:</strong> {{ object.other_comments }}</p>{% endif %}
     {% if object.protection_description  %}<p itemprop="description"><strong>Skydd:</strong> {{ object.protection_description  }}</p>{% endif %}
 
-    {% if object.related_tags %}
-      <p><strong>Relaterade taggar:</strong> {% for tag in object.related_tags.all %}<a href="{% url 'tag' tag.slug %}" itemprop="isRelatedTo" class="badge rounded-pill bg-primary me-1">{{ tag }}</a>{% endfor %}</p>
+  {% with related_tags=object.related_tags.all %}
+    {% if related_tags %}
+      <p><strong>Relaterade taggar:</strong> {% for tag in related_tags %}<a href="{% url 'tag' tag.slug %}" itemprop="isRelatedTo" class="badge rounded-pill bg-primary me-1">{{ tag }}</a>{% endfor %}</p>
     {% endif %}
+  {% endwith %}
 
   </div>
 
