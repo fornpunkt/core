@@ -42,7 +42,7 @@ from django.views.decorators.http import require_POST
 from geojson import FeatureCollection
 from taggit.utils import edit_string_for_tags
 
-from .email_limits import allow_password_reset_email, allow_signup_email
+from .email_limits import allow_password_reset_email
 from .forms import LoginForm, SignUpForm
 from .models import (AccessToken, Annotation, Comment, CustomTag, Feedback,
                      KMRLamningType, Lamning, LamningWikipediaLink, UserDetails)
@@ -939,7 +939,7 @@ class LimitedPasswordResetView(PasswordResetView):
 
     def form_valid(self, form):
         # counted for unknown addresses too, so that the limit doesn't reveal which addresses have an account
-        if not allow_password_reset_email(self.request, form.cleaned_data["email"]):
+        if not allow_password_reset_email(form.cleaned_data["email"]):
             logger.warning("Password reset blocked: too many requests")
             form.add_error("email", "För många återställningar har begärts. Försök igen om en timme.")
             return self.render_to_response(self.get_context_data(form=form), status=429)
@@ -952,11 +952,6 @@ def signup(request):
     if request.method == "POST":
         form = SignUpForm(request.POST)
         if form.is_valid():
-            if not allow_signup_email(request):
-                logger.warning("Signup blocked: too many signups from the same network")
-                form.add_error(None, "För många konton har skapats från ditt nätverk. Försök igen om en timme.")
-                return render(request, "registration/signup.html", {"form": form}, status=429)
-
             user = form.save()
             user.refresh_from_db()  # load the profile instance created by the signal
             user.is_active = False  # disable the user awaiting email confirmation

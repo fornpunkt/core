@@ -42,6 +42,5 @@ All variables have default values suitable for development.
  - `SENTRY_SEND_DEFAULT_PII` - should only be set for debugging purposes
  - `ADMIN_PATH`
  - `HASHIDS_SALT`
- - `FP_CLIENT_IP_HEADER` - (optional) the request header in which the proxy puts the client's IP address, for example `do-connecting-ip` on DigitalOcean App Platform. Signups and password resets are only limited per IP address when it's set. Only use a header that clients can't forge.
  - `FP_EMAIL_HOST` FornPunkt
 

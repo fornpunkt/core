@@ -1,15 +1,12 @@
 import re
-from datetime import timedelta
 from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 
-from ...email_limits import MAX_PER_IP
 from ...forms import SIGNUP_MAX_SECONDS, make_signup_token
-from ...models import EmailAttempt
 
 
 def token_opened(seconds_ago):
@@ -22,10 +19,10 @@ def token_opened(seconds_ago):
 class SignupTest(TestCase):
     '''Test for the signup view and its protection against bots'''
 
-    def post(self, number=1, headers=None, **changes):
+    def post(self, **changes):
         data = {
-            'username': f'person{number}',
-            'email': f'person{number}@example.com',
+            'username': 'person',
+            'email': 'person@example.com',
             'password1': '31(21)2HJHJ',
             'password2': '31(21)2HJHJ',
             'accepted_terms': 'on',
@@ -33,10 +30,10 @@ class SignupTest(TestCase):
             'form_token': token_opened(20),
             **changes,
         }
-        return self.client.post('/auth/signup', data, headers=headers)
+        return self.client.post('/auth/signup', data)
 
-    def assertBlocked(self, response, message, status_code=200):
-        self.assertContains(response, message, status_code=status_code)
+    def assertBlocked(self, response, message):
+        self.assertContains(response, message)
         self.assertFalse(User.objects.exists())
         self.assertEqual(mail.outbox, [])
 
@@ -76,39 +73,3 @@ class SignupTest(TestCase):
                 response = self.post(form_token=token)
                 self.assertBlocked(response, 'för gammalt')
                 self.assertNotEqual(response.context['form']['form_token'].value(), token)
-
-    @override_settings(CLIENT_IP_HEADER='do-connecting-ip')
-    def test_limit_per_ip(self):
-        '''Test that one address is limited without affecting others, and only for a while'''
-        bot = {'do-connecting-ip': '192.0.2.1'}
-        for number in range(MAX_PER_IP):
-            self.assertEqual(self.post(number, headers=bot).status_code, 302)
-
-        self.assertContains(self.post(100, headers=bot), 'För många konton', status_code=429)
-        self.assertEqual(len(mail.outbox), MAX_PER_IP)
-        self.assertFalse(User.objects.filter(username='person100').exists())
-
-        self.assertEqual(self.post(101, headers={'do-connecting-ip': '192.0.2.2'}).status_code, 302)
-
-        EmailAttempt.objects.update(created_time=timezone.now() - timedelta(hours=2))
-        self.assertEqual(self.post(100, headers=bot).status_code, 302)
-
-    @override_settings(CLIENT_IP_HEADER='do-connecting-ip')
-    def test_limit_per_ipv6_network(self):
-        '''Test that changing address within an IPv6 network does not avoid the limit'''
-        for number in range(MAX_PER_IP):
-            self.post(number, headers={'do-connecting-ip': f'2001:db8::{number + 1}'})
-        response = self.post(100, headers={'do-connecting-ip': '2001:db8::ffff'})
-        self.assertEqual(response.status_code, 429)
-
-    @override_settings(CLIENT_IP_HEADER='do-connecting-ip')
-    def test_invalid_signups_are_not_counted(self):
-        '''Test that mistakes in the form do not count towards the limit'''
-        for _ in range(MAX_PER_IP + 1):
-            self.post(password2='fel', headers={'do-connecting-ip': '192.0.2.1'})
-        self.assertRedirects(self.post(headers={'do-connecting-ip': '192.0.2.1'}), '/auth/login')
-
-    def test_no_ip_limit_without_configured_header(self):
-        '''Test that visitors sharing a proxy are not limited together when the header is not configured'''
-        for number in range(MAX_PER_IP + 1):
-            self.assertEqual(self.post(number).status_code, 302)
