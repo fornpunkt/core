@@ -1,6 +1,20 @@
+import csv
+
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.models import User
+from django.http import HttpResponse
 
 from .models import AccessToken, Annotation, Lamning, LamningWikipediaLink, Comment, Feedback, CustomTag, KMRLamningType, UserDetails
+
+def tsv_response(filename, header, rows):
+    """Return a TSV file download"""
+    response = HttpResponse(content_type='text/tab-separated-values; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    writer = csv.writer(response, dialect='excel-tab')
+    writer.writerow(header)
+    writer.writerows(rows)
+    return response
 
 class LamningAdmin(admin.ModelAdmin):
     list_display = ['title', 'user', 'created_time', 'changed_time']
@@ -40,6 +54,23 @@ class CustomTagAdmin(admin.ModelAdmin):
     list_display = ['name', 'slug', 'created_time']
     list_filter = ['created_time']
     search_fields = ['name', 'description']
+    actions = ['export_as_tsv']
+
+    @admin.action(description='Exportera valda taggar som TSV', permissions=['view'])
+    def export_as_tsv(self, request, queryset):
+        return tsv_response(
+            'tags.tsv',
+            ['id', 'name', 'slug', 'description', 'wikipedia', 'created_time', 'changed_time'],
+            ([
+                tag.pk,
+                tag.name,
+                tag.slug,
+                tag.description,
+                tag.wikipedia,
+                tag.created_time.isoformat(),
+                tag.changed_time.isoformat(),
+            ] for tag in queryset),
+        )
 
 class FeedbackAdmin(admin.ModelAdmin):
     list_display = ['user', 'created_time']
@@ -56,6 +87,29 @@ class UserDetailsAdmin(admin.ModelAdmin):
     list_filter = ['profile_privacy']
     search_fields = ['user']
 
+class AccountAdmin(UserAdmin):
+    actions = ['export_as_tsv']
+
+    @admin.action(description='Exportera valda konton som TSV', permissions=['view'])
+    def export_as_tsv(self, request, queryset):
+        return tsv_response(
+            'accounts.tsv',
+            ['id', 'username', 'display_name', 'email', 'is_active', 'is_staff', 'date_joined', 'last_login'],
+            ([
+                user.pk,
+                user.username,
+                user.first_name,
+                user.email,
+                user.is_active,
+                user.is_staff,
+                user.date_joined.isoformat(),
+                user.last_login.isoformat() if user.last_login else '',
+            ] for user in queryset),
+        )
+
+# replace Django's default user admin
+admin.site.unregister(User)
+admin.site.register(User, AccountAdmin)
 admin.site.register(Lamning, LamningAdmin)
 admin.site.register(LamningWikipediaLink, LamningWikipediaLinkAdmin)
 admin.site.register(Annotation, AnnotationAdmin)
