@@ -18,6 +18,7 @@ from django.contrib.flatpages import views
 from django.urls import include, path, reverse_lazy
 from django.views.generic.base import RedirectView
 
+from core.views import LimitedPasswordResetView
 from fornfind.settings import ADMIN_PATH
 
 
@@ -26,6 +27,8 @@ admin.site.site_title = 'FornPunkt administration'
 
 urlpatterns = [
     path(ADMIN_PATH + '/', admin.site.urls),
+    # must come before django.contrib.auth.urls to replace its view
+    path('auth/password_reset/', LimitedPasswordResetView.as_view(), name='password_reset'),
     path('auth/', include('django.contrib.auth.urls')),
     path('.well-known/password-change', RedirectView.as_view(url=reverse_lazy('password_change'))),
     path('', include('core.urls')),

@@ -169,6 +169,10 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 
+# Name of the request header holding the client's IP address. It must be set by the proxy in front of the app and not be
+# possible for clients to forge. Limits per IP address are disabled when it's empty.
+CLIENT_IP_HEADER = os.environ.get('FP_CLIENT_IP_HEADER', '')
+
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'dashboard'
 LOGIN_URL = '/auth/login/'

@@ -383,3 +383,10 @@ class AccessToken(models.Model):
 
     def __str__(self):
         return f"{self.user} ({self.rights})"
+
+
+class EmailAttempt(models.Model):
+    """An email requested by an anonymous visitor, kept for an hour to limit abuse, see email_limits.py"""
+
+    key = models.CharField(max_length=64, db_index=True)
+    created_time = models.DateTimeField(auto_now_add=True, db_index=True)

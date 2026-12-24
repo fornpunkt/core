@@ -7,7 +7,16 @@
   <h2>Registrera dig</h2>
   <form method="post">
     {% csrf_token %}
-    {% for field in form %}
+    {% for error in form.non_field_errors %}
+      <div class="alert alert-warning mt-3">{{ error }}</div>
+    {% endfor %}
+    {{ form.form_token }}
+    <div style="position: absolute; left: -10000px;" aria-hidden="true">
+      {{ form.homepage.label_tag }}
+      {{ form.homepage }}
+    </div>
+    {% for field in form.visible_fields %}
+      {% if field.name != "homepage" %}
       <p>
         {{ field.label_tag }}<br>
         {{ field }}
@@ -18,6 +27,7 @@
         <div class="alert alert-warning mt-3">{{ error }}</div>
         {% endfor %}
       </p>
+      {% endif %}
     {% endfor %}
     <button class="btn btn-primary" type="submit">Registrera</button>
     </form>
