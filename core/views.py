@@ -1,7 +1,6 @@
 import base64
 import csv
 import json
-import logging
 import re
 from functools import wraps
 from itertools import chain
@@ -16,7 +15,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
-from django.contrib.auth.views import LoginView, PasswordResetView
+from django.contrib.auth.views import LoginView
 from django.contrib.messages.views import SuccessMessageMixin
 from django.contrib.sites.shortcuts import get_current_site
 from django.core.exceptions import PermissionDenied
@@ -42,7 +41,6 @@ from django.views.decorators.http import require_POST
 from geojson import FeatureCollection
 from taggit.utils import edit_string_for_tags
 
-from .email_limits import allow_password_reset_email
 from .forms import LoginForm, SignUpForm
 from .models import (AccessToken, Annotation, Comment, CustomTag, Feedback,
                      KMRLamningType, Lamning, LamningWikipediaLink, UserDetails)
@@ -51,8 +49,6 @@ from .utilities import (JsonApiResponse, UpstreamTimeoutExeption,
                         get_soch_search_result, is_possible_raa_id, is_raa_id,
                         ld_wrap_graph, observation_types_defination,
                         replace_url_parameter, tag_parser)
-
-logger = logging.getLogger(__name__)
 
 
 def get_access_token_from_request(request):
@@ -932,18 +928,6 @@ class CustomLoginView(LoginView):
         if request.user.is_authenticated:
             return redirect("dashboard")
         return super().get(request, *args, **kwargs)
-
-
-class LimitedPasswordResetView(PasswordResetView):
-    """View for requesting a password reset, limits how many emails can be requested."""
-
-    def form_valid(self, form):
-        # counted for unknown addresses too, so that the limit doesn't reveal which addresses have an account
-        if not allow_password_reset_email(form.cleaned_data["email"]):
-            logger.warning("Password reset blocked: too many requests")
-            form.add_error("email", "För många återställningar har begärts. Försök igen om en timme.")
-            return self.render_to_response(self.get_context_data(form=form), status=429)
-        return super().form_valid(form)
 
 
 def signup(request):

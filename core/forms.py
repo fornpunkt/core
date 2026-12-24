@@ -4,21 +4,11 @@ from django import forms
 from django.contrib.auth import authenticate
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
-from django.core import signing
 from django.urls import reverse_lazy
 from django.utils.safestring import mark_safe
 from django.utils.text import format_lazy
 
 logger = logging.getLogger(__name__)
-
-SIGNUP_TOKEN_SALT = 'core.forms.signup'
-SIGNUP_MIN_SECONDS = 3
-SIGNUP_MAX_SECONDS = 60 * 60 * 24
-
-
-def make_signup_token():
-    '''Returns a signed timestamp telling when the signup form was opened'''
-    return signing.TimestampSigner(salt=SIGNUP_TOKEN_SALT).sign('signup')
 
 
 class SignUpForm(UserCreationForm):
@@ -42,7 +32,6 @@ class SignUpForm(UserCreationForm):
         label='Lämna fältet tomt',
         widget=forms.TextInput(attrs={'autocomplete': 'off', 'tabindex': '-1'}),
     )
-    form_token = forms.CharField(required=False, widget=forms.HiddenInput, initial=make_signup_token)
 
     class Meta:
         '''We add accepted_terms to the UserCreationForm and change the error message for username'''
@@ -79,29 +68,6 @@ class SignUpForm(UserCreationForm):
             self.data['homepage'] = ''
             self.add_error(None, 'Registreringen kunde inte skickas. Fyll i lösenordet och försök igen.')
         return ''
-
-    def clean_form_token(self):
-        '''reject forms that were never opened, are too old, or were submitted faster than a person can type'''
-        token = self.cleaned_data.get('form_token')
-        signer = signing.TimestampSigner(salt=SIGNUP_TOKEN_SALT)
-        try:
-            signer.unsign(token, max_age=SIGNUP_MAX_SECONDS)
-        except signing.BadSignature:
-            logger.warning('Signup blocked: missing, invalid or expired form token')
-            # let the visitor submit the same page again
-            self.data = self.data.copy()
-            self.data['form_token'] = make_signup_token()
-            self.add_error(None, 'Formuläret är för gammalt. Fyll i lösenordet och försök igen.')
-            return token
-
-        try:
-            signer.unsign(token, max_age=SIGNUP_MIN_SECONDS)
-        except signing.SignatureExpired:
-            return token
-
-        logger.warning('Signup blocked: form submitted too fast')
-        self.add_error(None, 'Formuläret skickades för snabbt. Vänta några sekunder och försök igen.')
-        return token
 
 
 class LoginForm(AuthenticationForm):
