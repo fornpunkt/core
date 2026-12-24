@@ -2,7 +2,7 @@ import logging
 
 from django import forms
 from django.contrib.auth import authenticate
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.urls import reverse_lazy
 from django.utils.safestring import mark_safe
@@ -11,7 +11,26 @@ from django.utils.text import format_lazy
 logger = logging.getLogger(__name__)
 
 
-class SignUpForm(UserCreationForm):
+class HoneypotForm(forms.Form):
+    '''Base for forms that send email to anonymous visitors, include registration/honeypot.html in the template'''
+    # hidden from people by the template, bots tend to fill it in
+    homepage = forms.CharField(
+        required=False,
+        label='Lämna fältet tomt',
+        widget=forms.TextInput(attrs={'autocomplete': 'off', 'tabindex': '-1'}),
+    )
+
+    def clean_homepage(self):
+        '''only bots are expected to fill in this field, the error is for people whose browser did it for them'''
+        if self.cleaned_data.get('homepage'):
+            logger.warning('%s blocked: hidden field filled in', type(self).__name__)
+            self.data = self.data.copy()
+            self.data['homepage'] = ''
+            self.add_error(None, 'Formuläret kunde inte skickas. Kontrollera uppgifterna och försök igen.')
+        return ''
+
+
+class SignUpForm(HoneypotForm, UserCreationForm):
     '''Custom signup form ensuring lowercase usernames'''
     email = forms.EmailField()
     user_terms_url = reverse_lazy('user_terms')
@@ -24,13 +43,6 @@ class SignUpForm(UserCreationForm):
         error_messages={
             'required': 'Du måste godkänna användarvillkoren för att kunna registrera dig.',
         }
-    )
-
-    # hidden from people by the template, bots tend to fill it in
-    homepage = forms.CharField(
-        required=False,
-        label='Lämna fältet tomt',
-        widget=forms.TextInput(attrs={'autocomplete': 'off', 'tabindex': '-1'}),
     )
 
     class Meta:
@@ -60,14 +72,9 @@ class SignUpForm(UserCreationForm):
             raise forms.ValidationError('En användare med den här e-postadressen finns redan.')
         return email
 
-    def clean_homepage(self):
-        '''only bots are expected to fill in this field, the error is for people whose browser did it for them'''
-        if self.cleaned_data.get('homepage'):
-            logger.warning('Signup blocked: hidden field filled in')
-            self.data = self.data.copy()
-            self.data['homepage'] = ''
-            self.add_error(None, 'Registreringen kunde inte skickas. Fyll i lösenordet och försök igen.')
-        return ''
+
+class HoneypotPasswordResetForm(HoneypotForm, PasswordResetForm):
+    '''Password reset form with protection against bots'''
 
 
 class LoginForm(AuthenticationForm):

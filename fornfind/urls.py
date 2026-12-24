@@ -14,10 +14,12 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.contrib.auth.views import PasswordResetView
 from django.contrib.flatpages import views
 from django.urls import include, path, reverse_lazy
 from django.views.generic.base import RedirectView
 
+from core.forms import HoneypotPasswordResetForm
 from fornfind.settings import ADMIN_PATH
 
 
@@ -26,6 +28,8 @@ admin.site.site_title = 'FornPunkt administration'
 
 urlpatterns = [
     path(ADMIN_PATH + '/', admin.site.urls),
+    # must come before django.contrib.auth.urls to replace its form
+    path('auth/password_reset/', PasswordResetView.as_view(form_class=HoneypotPasswordResetForm), name='password_reset'),
     path('auth/', include('django.contrib.auth.urls')),
     path('.well-known/password-change', RedirectView.as_view(url=reverse_lazy('password_change'))),
     path('', include('core.urls')),

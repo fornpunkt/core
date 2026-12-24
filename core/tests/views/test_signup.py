@@ -32,7 +32,7 @@ class SignupTest(TestCase):
         self.assertContains(self.client.get('/auth/signup'), 'name="homepage"', count=1)
 
         response = self.client.post('/auth/signup', {**self.data, 'homepage': 'https://spam.example'})
-        self.assertContains(response, 'Registreringen kunde inte skickas')
+        self.assertContains(response, 'Formuläret kunde inte skickas')
         self.assertNotContains(response, 'spam.example')
         self.assertFalse(User.objects.exists())
         self.assertEqual(mail.outbox, [])
