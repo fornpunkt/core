@@ -557,6 +557,9 @@ def api_comments_export(request):
     if access_token:
         request.user = access_token.user
 
+    if request.user.is_anonymous:
+        return HttpResponseForbidden("Du måste vara inloggad för att exportera kommentarer.")
+
     if scope == "all" and request.user.is_superuser:
         comments = Comment.objects.filter(hidden=False)
     else:
