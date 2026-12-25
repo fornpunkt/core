@@ -8,6 +8,7 @@
     <form method="post" action="{% url 'create_lamning' %}">
         {% csrf_token %}
         <h1>Registrera lämning</h1>
+        <p>Har du många lämningar att registrera? <a href="{% url 'create_multiple_lamning' %}">Registrera flera lämningar samtidigt</a>.</p>
         {% if form.errors %}
         <div class="alert alert-info" role="alert">
                 <ul class="m-0">
