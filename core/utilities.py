@@ -1,4 +1,5 @@
 import json
+from datetime import timezone
 from json.decoder import JSONDecodeError
 from urllib.parse import ParseResult, parse_qs, urlencode, urlparse
 from uuid import UUID
@@ -178,6 +179,11 @@ def ld_make_identifier(uri: str):
     return {
         "@id": uri,
     }
+
+
+def ld_format_datetime(value) -> str:
+    """Formats an aware datetime as a xsd:dateTime in UTC"""
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def ld_wrap_graph(graph):

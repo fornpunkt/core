@@ -6,7 +6,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from django.middleware.csrf import get_token
 
-from ...models import AccessToken
+from ...models import AccessToken, Lamning
 
 class LamningCreateViewTestCase(TestCase):
     '''Tests for the view responsible for creating annotation links'''
@@ -78,3 +78,69 @@ class LamningCreateViewTestCase(TestCase):
             HTTP_X_CSRFTOKEN=csrf_token
         )
         self.assertEqual(response.status_code, 400)
+
+    def post_with_token(self, body):
+        return self.client.post(
+            self.url,
+            data=body if isinstance(body, (str, bytes)) else json.dumps(body),
+            content_type='application/geo+json',
+            HTTP_AUTHORIZATION=f'Token {self.user_access_token_write}'
+        )
+
+    def feature_collection(self, **properties):
+        return {
+            'type': 'FeatureCollection',
+            'features': [{
+                'type': 'Feature',
+                'properties': {
+                    'title': 'Stensättning',
+                    'description': 'Rund stensättning.',
+                    'tags': 'stensättning, grav',
+                    'observation_type': 'MO',
+                    **properties,
+                },
+                'geometry': {'type': 'Point', 'coordinates': [18.29, 57.64]},
+            }],
+        }
+
+    def test_response_describes_the_created_lamning(self):
+        response = self.post_with_token(self.feature_collection())
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response['Content-Type'], 'application/geo+json')
+
+        lamning = Lamning.objects.get()
+        feature = json.loads(response.content)
+        self.assertEqual(feature['type'], 'Feature')
+        self.assertEqual(feature['geometry'], {'type': 'Point', 'coordinates': [18.29, 57.64]})
+        self.assertCountEqual(feature['properties'].pop('tags'), ['stensättning', 'grav'])
+        self.assertEqual(feature['properties'], {
+            'title': 'Stensättning',
+            'description': 'Rund stensättning.',
+            'lamning_id': lamning.hashid,
+            'uri': f'https://fornpunkt.se/lamning/{lamning.hashid}',
+            'creator': 'testuser',
+            'observation_type': 'maskin',
+        })
+
+    def test_malformed_body(self):
+        bodies = [
+            '{',
+            '',
+            b'\xff',
+            [],
+            {'features': None},
+            {'features': {'a': 1}},
+            {'features': [None]},
+            {'features': [{}]},
+            {'features': [{'properties': None}]},
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.assertEqual(self.post_with_token(body).status_code, 400)
+        self.assertFalse(Lamning.objects.exists())
+
+    def test_invalid_tags(self):
+        for tags in (['stensättning', 'grav'], [], 1, None, '', ' '):
+            with self.subTest(tags=tags):
+                self.assertEqual(self.post_with_token(self.feature_collection(tags=tags)).status_code, 400)
+        self.assertFalse(Lamning.objects.exists())

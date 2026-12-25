@@ -35,3 +35,19 @@ class LamningModelTest(TestCase):
         lamning = Lamning.objects.get(id=self.lamning.id)
         self.assertEqual(lamning.center_lat, 60.5963)
         self.assertEqual(lamning.center_lon, 13.0743)
+
+    def test_observation_types(self):
+        '''Test that each observation type is represented correctly in all formats'''
+        for code, fragment, label in (
+            ('FO', 'falt', 'fältobservation'),
+            ('RO', 'fjarr', 'fjärrobservation'),
+            ('MO', 'maskin', 'maskinobservation'),
+        ):
+            with self.subTest(code=code):
+                self.lamning.observation_type = code
+                self.assertEqual(self.lamning.verbose_geojson['properties']['observation_type'], fragment)
+                self.assertEqual(
+                    self.lamning.json_ld['schema:event']['@type'],
+                    f'https://fornpunkt.se/observationstyper#{fragment}',
+                )
+                self.assertIn(f'**Observationstyp**: {label}', self.lamning.markdown)
