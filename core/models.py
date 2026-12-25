@@ -269,6 +269,44 @@ class KMRLamningType(models.Model):
     def __str__(self):
         return self.name
 
+    @property
+    def json_ld(self):
+        """Return a JSON-LD representation of the KMR lamning type"""
+        url = "https://fornpunkt.se" + reverse(viewname="raa_type", args=(self.slug,))
+        graph = {
+            "@type": "schema:DefinedTerm",
+            "@id": url,
+            "schema:name": self.name,
+            "schema:url": ld_make_identifier(url),
+            "schema:sameAs": ld_make_identifier(
+                f"https://app.raa.se/open/fornsok/lamningstyp/definition?id={self.raa_id}"
+            ),
+        }
+
+        if self.description:
+            graph["schema:description"] = self.description
+
+        if self.other_comments:
+            graph["skos:note"] = self.other_comments
+
+        if self.protection_description:
+            # NOTE: schema.org doesn't list DefinedTerm in the domain of additionalProperty, we extend it here
+            # as there is no established property for describing when a type is legally protected
+            graph["schema:additionalProperty"] = {
+                "@type": "schema:PropertyValue",
+                "schema:name": "Skyddsbedömning",
+                "schema:value": self.protection_description,
+            }
+
+        related_tags = [
+            ld_make_identifier("https://fornpunkt.se" + reverse(viewname="tag", args=(tag.slug,)))
+            for tag in self.related_tags.all()
+        ]
+        if related_tags:
+            graph["schema:isRelatedTo"] = related_tags
+
+        return graph
+
 
 class Comment(models.Model):
     """Generic comment model that is used for both FP sites and KMR ones"""

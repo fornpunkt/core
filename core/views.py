@@ -531,6 +531,24 @@ def api_tags_export(request):
     return JsonApiResponse(ld_wrap_graph(graph), content_type="application/ld+json")
 
 
+def api_kmr_lamning_types_export(request):
+    """Method for exporting all KMR lamning types to json-ld."""
+    access_token = get_access_token_from_request(request)
+    if access_token:
+        request.user = access_token.user
+
+    if not request.user.is_superuser:
+        return HttpResponseForbidden("Du måste vara inloggad som admin för att exportera lämningstyper.")
+
+    lamning_types = KMRLamningType.objects.prefetch_related("related_tags")
+
+    graph = list()
+    for lamning_type in lamning_types:
+        graph.append(lamning_type.json_ld)
+
+    return JsonApiResponse(ld_wrap_graph(graph), content_type="application/ld+json")
+
+
 def api_comments_export(request):
     """Method for exporting all comments to json-ld."""
     scope = request.GET.get("scope", None)
@@ -1123,6 +1141,13 @@ class RaaTypeView(generic.DetailView):
         self.page = int(self.request.GET.get("sida", 1))
 
         return super(RaaTypeView, self).get_queryset()
+
+
+def raa_type_jsonld(request, slug):
+    """JSON-LD representation of a KMR lamning type"""
+    lamning_type = get_object_or_404(KMRLamningType, slug=slug)
+
+    return JsonApiResponse(ld_wrap_graph(lamning_type.json_ld), content_type="application/ld+json")
 
 
 @require_POST
