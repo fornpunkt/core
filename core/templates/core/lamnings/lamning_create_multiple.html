@@ -11,7 +11,18 @@
 
         <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
             <h1>Registrera flera lämningar</h1>
-            <p>Här kan du registrera flera kulturlämningar samtidigt.</p>
+            <p>Här kan du som är inloggad registrera flera kulturlämningar samtidigt. Varje rad i tabellen blir en egen lämning.</p>
+
+            <details class="mb-3">
+                <summary>Så här fungerar det</summary>
+                <ol class="mt-2">
+                    <li>Fyll i titel, beskrivning, taggar och observationstyp för lämningen. Alla fält är obligatoriska och taggar separeras med kommatecken.</li>
+                    <li>Klicka på <b>Välj plats</b> och rita ut lämningen på kartan. Klicka sedan på <b>Spara</b> i kartvyn för att komma tillbaka till tabellen.</li>
+                    <li>Klicka på <b>Lägg till</b> för en ny tom rad, eller på <b>Lägg till liknande</b> för att kopiera allt utom platsen från den sista raden.</li>
+                    <li>Klicka på <b>Spara</b> under tabellen. Om något saknas markeras det i tabellen, annars bekräftar du genom att klicka på <b>Spara</b> igen. Lämningar som inte kunde sparas ligger kvar i tabellen, så att du kan rätta dem och försöka igen.</li>
+                </ol>
+                <p>Lämningarna sparas först när du har bekräftat. Om du lämnar sidan innan dess försvinner det du har fyllt i. Sparade lämningar hittar du under <a href="{% url 'list_lamning' %}">Dina lämningar</a>, där du kan redigera dem en i taget.</p>
+            </details>
 
             <p class="alert alert-info">
                 <span class="badge rounded-pill bg-danger me-1">Beta</span> Denna funktion är under utveckling. Spara ofta och ladda inte upp för många lämningar samtidigt. <a href="{% url 'feedback_create' %}" class="text-light">Dela gärna dina synpunkter med oss!</a>
@@ -64,6 +75,7 @@
                 <h5 class="modal-title">Spara</h5>
             </div>
             <div class="modal-body">
+                <div id="saveMessages" aria-live="polite"></div>
                 <div id="uploadingSpinner" class="d-none text-center">
                     <div class="spinner-border text-success" role="status">
                         <span class="visually-hidden">Laddar...</span>
@@ -97,8 +109,9 @@ const addBtn = document.querySelector('#add');
 const addWithDataBtn = document.querySelector('#add-with-data');
 const locationPickerModal = new bootstrap.Modal('#mapPickerModal', { backdrop: false });
 const saveBtn = document.querySelector('#save');
-const saveAndValidateModal = new bootstrap.Modal('#saveAndValidateModal', { backdrop: 'static' });
+const saveAndValidateModal = new bootstrap.Modal('#saveAndValidateModal', { backdrop: 'static', keyboard: false });
 const finalSaveButton = document.querySelector('#finalSaveButton');
+const saveMessages = document.querySelector('#saveMessages');
 const uploadingSpinner = document.querySelector('#uploadingSpinner');
 const successIndicator = document.querySelector('#successIndicator');
 const saveModalCloseButton = document.querySelector('#saveModalCloseButton');
@@ -216,16 +229,28 @@ addWithDataBtn.addEventListener('click', () => {
     deleteButton.addEventListener('click', e => removeRow(e));
 });
 
-saveBtn.addEventListener('click', () => {
-    const successMessage = document.querySelector('#saveAndValidateModal p');
-    if (successMessage) {
-        successMessage.remove();
+// replaces the content of the save modal with an optional text followed by an optional list
+function showSaveMessages(text, listItems = []) {
+    saveMessages.replaceChildren();
+    if (text) {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = text;
+        saveMessages.appendChild(paragraph);
     }
-    const errorList = document.querySelector('#saveAndValidateModal ul');
-    if (errorList) {
-        errorList.remove();
+    const items = [...listItems];
+    if (items.length) {
+        const list = document.createElement('ul');
+        items.forEach(item => {
+            const li = document.createElement('li');
+            li.textContent = item;
+            list.appendChild(li);
+        });
+        saveMessages.appendChild(list);
     }
+}
 
+saveBtn.addEventListener('click', () => {
+    saveMessages.replaceChildren();
     successIndicator.classList.add('d-none');
 
     saveAndValidateModal.show();
@@ -267,80 +292,93 @@ saveBtn.addEventListener('click', () => {
     });
 
     if (hasErrors) {
-        const errorList = document.createElement('ul'); // TODO deal with these as predefined elements, which we just show/hide
-        errorMessages.forEach(message => {
-            const li = document.createElement('li');
-            li.textContent = message;
-            errorList.appendChild(li);
-        });
-        document.querySelector('#saveAndValidateModal .modal-body').prepend(errorList);
+        showSaveMessages(null, errorMessages);
         finalSaveButton.disabled = true;
     } else {
-        const successMessage = document.createElement('p'); // TODO deal with these as predefined elements which we just show/hide
-        successMessage.textContent = 'Alla fält är ifyllda. Klicka på "Spara" för att spara lämningarna, stäng inte sidan innan uppladdningen är klar.';
-        document.querySelector('#saveAndValidateModal .modal-body').prepend(successMessage);
+        showSaveMessages('Alla fält är ifyllda. Klicka på "Spara" för att spara lämningarna, stäng inte sidan innan uppladdningen är klar.');
         finalSaveButton.disabled = false;
     }
 });
 
-function upload() {
-    finalSaveButton.disabled = true;
-    saveModalCloseButton.disabled = true;
-
-    const rows = lamningTable.querySelectorAll('tr');
-    let fetchPromises = [];
-    rows.forEach(row => {
-        const inputs = row.querySelectorAll('input, textarea, select');
-        const title = inputs[0].value;
-        const description = inputs[1].value;
-        const tags = inputs[2].value;
-        const observationType = inputs[3].value;
-        const geojson = JSON.parse(row.querySelector('[data-geojson]').dataset.geojson);
-        const feature = {
+// saves a single row, returns null if it was saved and otherwise an error message
+async function uploadRow(row) {
+    const inputs = row.querySelectorAll('input, textarea, select');
+    const geojson = JSON.parse(row.querySelector('[data-geojson]').dataset.geojson);
+    const featureCollection = {
+        type: 'FeatureCollection',
+        features: [{
             type: 'Feature',
             properties: {
-                title: title,
-                description: description,
-                tags: tags,
-                observation_type: observationType,
+                title: inputs[0].value,
+                description: inputs[1].value,
+                tags: inputs[2].value,
+                observation_type: inputs[3].value,
             },
             geometry: geojson.geometry,
-        };
-        const featureCollection = {
-            type: 'FeatureCollection',
-            features: [feature],
-        };
-        fetchPromises.push(fetch('{% url 'api_lamning_create' %}', {
+        }],
+    };
+
+    let response;
+    try {
+        response = await fetch('{% url 'api_lamning_create' %}', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/geo+json',
                 'X-CSRFToken': '{{ csrf_token }}',
             },
             body: JSON.stringify(featureCollection),
-        }));
-    });
-
-    Promise.all(fetchPromises).then(responses => {
-        responses.forEach(response => {
-            // TODO in the best of worlds we never get errors but we might want to play with failed connections
-            if (response.ok) {
-                console.log(response);
-            } else {
-                console.error(response);
-            }
         });
-
-        lamningTable.innerHTML = '';
-        addBlankRow();
-        uploadingSpinner.classList.add('d-none');
-        successIndicator.classList.remove('d-none');
-        saveModalCloseButton.disabled = false;
-    }).catch(error => {
-        uploadingSpinner.classList.add('d-none');
+    } catch (error) {
+        // the request might have reached the server even if we never got the response
         console.error(error);
-        document.querySelector('#saveAndValidateModal .modal-body').prepend('Något gick fel.');
-        saveModalCloseButton.disabled = false;
+        return 'Anslutningen bröts. Kontrollera under "Dina lämningar" att den inte redan har sparats innan du försöker igen.';
+    }
+
+    if (response.status === 201) {
+        return null;
+    }
+
+    console.error(response);
+    if (response.status === 400) {
+        // the API responds with a readable explanation
+        return await response.text().catch(() => 'Något gick fel.');
+    }
+    if (response.status === 403) {
+        return 'Du verkar inte längre vara inloggad. Logga in i en ny flik, kopiera över dina uppgifter och försök igen.';
+    }
+    return 'Något gick fel på servern. Försök igen om en stund.';
+}
+
+async function upload() {
+    finalSaveButton.disabled = true;
+    saveModalCloseButton.disabled = true;
+    saveMessages.replaceChildren();
+
+    const rows = [...lamningTable.querySelectorAll('tr')];
+    const errors = await Promise.all(rows.map(row => uploadRow(row).catch(error => {
+        console.error(error);
+        return 'Något gick fel.';
+    })));
+
+    // only remove saved rows, so that nothing is lost and a new attempt does not create duplicates
+    const failures = [];
+    rows.forEach((row, index) => {
+        if (errors[index] === null) {
+            row.remove();
+        } else {
+            failures.push(`${row.querySelector('input').value}: ${errors[index]}`);
+        }
     });
+
+    if (failures.length) {
+        const savedCount = rows.length - failures.length;
+        showSaveMessages(`${savedCount} av ${rows.length} lämningar sparades. Följande kunde inte sparas och finns kvar i tabellen:`, failures);
+    } else {
+        addBlankRow();
+        successIndicator.classList.remove('d-none');
+    }
+    uploadingSpinner.classList.add('d-none');
+    saveModalCloseButton.disabled = false;
 }
 
 finalSaveButton.addEventListener('click', () => {

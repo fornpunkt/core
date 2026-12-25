@@ -254,9 +254,6 @@ class MultiCreateLamning(LoginRequiredMixin, generic.TemplateView):
 
     template_name = "core/lamnings/lamning_create_multiple.html"
 
-    def test_func(self):
-        return self.request.user.is_superuser or self.request.user.groups.filter(name="testare").exists()
-
 
 class UpdateLamning(LoginRequiredMixin, generic.edit.UpdateView):
     """Update lamning form"""
