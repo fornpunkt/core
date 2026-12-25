@@ -731,12 +731,19 @@ def create_comment(request, lamning):  # TODO split this into two endpoints
 def api_lamning_create(request):
     """API-view for creating a lamning from a GeoJSON string."""
 
-    json_data = json.loads(request.body)
+    try:
+        json_data = json.loads(request.body)
+    except ValueError:  # covers both invalid JSON and invalid encoding
+        return HttpResponseBadRequest("Ogiltig JSON.")
 
-    if not isinstance(json_data, dict) or "features" not in json_data or len(json_data["features"]) != 1:
+    features = json_data.get("features") if isinstance(json_data, dict) else None
+    if not isinstance(features, list) or len(features) != 1 or not isinstance(features[0], dict):
         return HttpResponseBadRequest("GeoJSON objektet måste innehålla en feature.")
 
-    properties = json_data["features"][0]["properties"]
+    properties = features[0].get("properties")
+    if not isinstance(properties, dict):
+        return HttpResponseBadRequest("GeoJSON objektets feature måste ha properties.")
+
     title = properties.get("title", None)
     description = properties.get("description", None)
     tags_string = properties.get("tags", None)
@@ -754,11 +761,14 @@ def api_lamning_create(request):
     if not isinstance(description, str):
         return HttpResponseBadRequest("Beskrivningen måste vara en sträng.")
 
-    if not tags_string or not tags_string.strip():
+    if not tags_string:
         return HttpResponseBadRequest("Du måste ange en eller flera taggar.")
 
     if not isinstance(tags_string, str):
-        return HttpResponseBadRequest("Taggarna måste vara en angivna som en komma-separerad sträng.")
+        return HttpResponseBadRequest("Taggarna måste vara angivna som en komma-separerad sträng.")
+
+    if not tags_string.strip():
+        return HttpResponseBadRequest("Du måste ange en eller flera taggar.")
 
     if not observation_type:
         return HttpResponseBadRequest('Du måste ange en observationstyp, antigen "FO", "MO" eller "RO".')
@@ -767,8 +777,8 @@ def api_lamning_create(request):
         return HttpResponseBadRequest('Ogiltig observationstyp. Tillåtna värden är "FO", "MO" eller "RO".')
 
     # remove properties from the geojson
-    json_data["features"][0]["properties"] = {}
-    geojson_data = json.dumps(json_data["features"][0])
+    features[0]["properties"] = {}
+    geojson_data = json.dumps(features[0])
 
     try:
         lamning = Lamning(
@@ -786,7 +796,7 @@ def api_lamning_create(request):
         sentry_sdk.capture_exception(e)
         return HttpResponseBadRequest("Något gick fel.")
 
-    response = JsonApiResponse(lamning.geojson, content_type="application/geo+json")
+    response = JsonApiResponse(lamning.verbose_geojson, content_type="application/geo+json")
     response.status_code = 201
     return response
 

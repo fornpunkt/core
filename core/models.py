@@ -13,6 +13,7 @@ from .utilities import (
     convert_geojson_to_schema_org,
     h_decode,
     h_encode,
+    ld_format_datetime,
     ld_make_identifier,
     validate_geojson,
     validate_observation_type,
@@ -106,6 +107,9 @@ class TaggedThing(GenericTaggedItemBase):
 class Lamning(models.Model):
     """Holds information about a lamning"""
 
+    # fragment identifiers of the types defined at https://fornpunkt.se/observationstyper
+    OBSERVATION_TYPE_FRAGMENTS = {"FO": "falt", "RO": "fjarr", "MO": "maskin"}
+
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
     description = models.TextField()
     title = models.TextField(max_length=150)
@@ -158,7 +162,7 @@ class Lamning(models.Model):
         geojson["properties"]["creator"] = self.user.username
         geojson["properties"]["tags"] = [tag.name for tag in self.tags.all()]
         geojson["properties"]["uri"] = f"https://fornpunkt.se{self.get_absolute_url()}"
-        geojson["properties"]["observation_type"] = "falt" if self.observation_type == "FO" else "fjarr"
+        geojson["properties"]["observation_type"] = self.OBSERVATION_TYPE_FRAGMENTS.get(self.observation_type, "fjarr")
 
         return geojson
 
@@ -177,8 +181,8 @@ class Lamning(models.Model):
         }
 
         if self.observation_type:
-            observaton_type = "falt" if self.observation_type == "FO" else "fjarr"
-            observation_type = f"https://fornpunkt.se/observationstyper#{observaton_type}"
+            fragment = self.OBSERVATION_TYPE_FRAGMENTS[self.observation_type]
+            observation_type = f"https://fornpunkt.se/observationstyper#{fragment}"
             graph["schema:event"] = {
                 "@type": observation_type,
             }
@@ -200,7 +204,7 @@ class Lamning(models.Model):
         markdown_string += f"**Skapad den**: {self.created_time.strftime('%Y-%m-%d %H:%M')}\n\n"
         markdown_string += "**Taggar**: ".join([f"[{tag.name}](https://fornpunkt.se/tagg/{tag.slug})" for tag in self.tags.all()])
         if self.observation_type:
-            observation_type = "fältobservation" if self.observation_type == "FO" else "fjärrobservation"
+            observation_type = self.get_observation_type_display().lower()
             markdown_string += f"\n\n**Observationstyp**: {observation_type}"
         markdown_string += f"\n\n**URI/Länk:** [https://fornpunkt.se{self.get_absolute_url()}](https://fornpunkt.se{self.get_absolute_url()})"
         markdown_string += f"\n\n**GeoJSON:**\n\n```json\n{self.geojson}\n```\n\n"
@@ -232,7 +236,7 @@ class LamningWikipediaLink(models.Model):
             # NOTE: the w in the hashid, this is to avoid collisions with other annotation identifiers
             "@id": f"https://fornpunkt.se/raa/lamning/{self.kmr_lamning}#annoteringar-w_{self.hashid}",
             "generator": ld_make_identifier("https://fornpunkt.se"),
-            "created": self.created_time.isoformat(sep="T", timespec="minutes") + "Z",
+            "created": ld_format_datetime(self.created_time),
             "motivation": "linking",
             "body": {
                 "schema:subjectOf": {
@@ -339,7 +343,7 @@ class Comment(models.Model):
         graph = {
             "@type": "Annotation",
             "generator": ld_make_identifier("https://fornpunkt.se"),
-            "created": self.created_time.isoformat(sep="T", timespec="minutes") + "Z",
+            "created": ld_format_datetime(self.created_time),
             "motivation": "commenting",
             "creator": {
                 "@type": "foaf:Agent",
@@ -384,7 +388,7 @@ class Annotation(models.Model):
             "@type": "Annotation",
             "@id": f"https://fornpunkt.se/raa/lamning/{self.subject}#annoteringar-{self.hashid}",
             "generator": ld_make_identifier("https://fornpunkt.se"),
-            "created": self.created_time.isoformat(sep="T", timespec="minutes") + "Z",
+            "created": ld_format_datetime(self.created_time),
             "motivation": "linking",
             "body": {
                 "schema:subjectOf": {
