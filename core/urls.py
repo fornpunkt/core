@@ -60,6 +60,12 @@ tag_negotiation_formats = {
     'application/json': views.tag_jsonld,
 }
 
+raa_type_negotiation_formats = {
+    'text/html': views.RaaTypeView.as_view(),
+    'application/ld+json': views.raa_type_jsonld,
+    'application/json': views.raa_type_jsonld,
+}
+
 observation_types_negotiation_formats = {
     'text/html': views.ObservationTypesView.as_view(),
     'application/ld+json': views.observationtypes_jsonld,
@@ -130,6 +136,7 @@ urlpatterns = [
     # export API v2
     path('apis/export/lamnings', views.api_lamnings_export, name='api_lamnings_export'),
     path('apis/export/tags', views.api_tags_export, name='api_tags_export'),
+    path('apis/export/kmr-lamning-types', views.api_kmr_lamning_types_export, name='api_kmr_lamning_types_export'),
     path('apis/export/comments', views.api_comments_export, name='api_comments_export'),
     path('apis/export/accounts', views.api_accounts_export, name='api_accounts_export'),
     path('apis/export/wikipedia-annotations', views.api_lamning_wikipedia_link_export, name='api_wikipedia_links_export'),
@@ -147,7 +154,8 @@ urlpatterns = [
     path('raa/lamning/<str:record_id>', content_negotiation(raa_lamning_negotiation_formats, views.raa_lamning), name='raa_lamning'),
 
     path('raa/typer', views.RaaTypeListView.as_view(), name='raa_type_list'),
-    path('raa/typer/<str:slug>', views.RaaTypeView.as_view(), name='raa_type'),
+    path('raa/typer/<str:slug>.jsonld', views.raa_type_jsonld, name='raa_type_jsonld'),
+    path('raa/typer/<str:slug>', content_negotiation(raa_type_negotiation_formats, views.RaaTypeView.as_view()), name='raa_type'),
 
     path('raa/wms-proxy', views.get_feature_info, name='proxy'),
 
