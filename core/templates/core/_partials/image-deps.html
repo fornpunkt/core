@@ -1,177 +1,205 @@
 <script>
-  let lamningIdentifier = window.location.pathname.split('/').pop();
-  const fpOrKmr = (lamningIdentifier.length === 36) ? 'kmr' : 'fp';
+(() => {
+  const COMMONS_API = 'https://commons.wikimedia.org/w/api.php?format=json&origin=*&utf8=1&action=query';
+  const DETAILS_BATCH_SIZE = 50; // the maximum number of pageids the API accepts per request
+  const GRID_PAGE_SIZE = 10;
 
-  if (fpOrKmr === 'kmr') {
-    lamningIdentifier = 'kulturarvsdata.se/raa/lamning/html/' + lamningIdentifier;
-  } else {
-    lamningIdentifier = window.location.toString().replace('https://', '').split('?')[0];
-  }
-
-  let imageLookupURL = 'https://commons.wikimedia.org/w/api.php?action=query&eulimit=50&format=json&list=exturlusage&utf8=1&eunamespace=6&origin=*&euquery=' + lamningIdentifier;
-  const imageDetailsEndpoint = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo&utf8=1&iiprop=mediatype%7Curl%7Cextmetadata&iiurlwidth=200&iiextmetadatalanguage=sv&iiextmetadatafilter=UsageTerms%7CLicenseUrl%7CArtist%7CObjectName&pageids='
-
-  if (fpOrKmr === 'fp') {
-    imageLookupURL += '&euprotocol=https';
-  }
+  const recordId = window.location.pathname.split('/').pop();
+  const isKmr = recordId.length === 36;
 
   const imagesContainer = document.querySelector('#images');
+  const moreImagesBtn = document.querySelector('#moreImagesBtn');
+  const modalElm = document.querySelector('#imageModal');
+  const modalHeader = modalElm.querySelector('h5');
+  const modalImage = modalElm.querySelector('img');
+  const modalSourceLink = modalElm.querySelector('a');
+  const modalLicense = modalElm.querySelector('#imageLicense');
+  const modalAuthor = modalElm.querySelector('#imageAuthor');
+  const modalCounter = modalElm.querySelector('#imageCounter');
 
-  let images = [];
-  function renderImages(numberOfImages) {
-    for (let i = 0; i < numberOfImages; i++) {
-      document.querySelector('#moreImagesBtn').style.display = 'block';
-      if (!images[i]) {
-        document.querySelector('#moreImagesBtn').style.display = 'none';
-        break;
-      }
+  const imageAlt = 'Bild som avbildar kulturlämningen ' + (isKmr ? imagesContainer.dataset.lid : imagesContainer.dataset.title) + '.';
 
-      // we set src here as we didn't want to fetch images without them being rendered
-      const image = images[i];
-      image.firstChild.src = image.dataset.imageSrc;
-      imagesContainer.appendChild(images[i]);
-    }
-    images.splice(0, numberOfImages);
-  }
+  let pendingPageids = []; // images which we haven't fetched the details for yet
+  const images = []; // images with details, in display order
+  let renderedCount = 0; // number of images shown in the grid
+  let currentIndex = 0; // the image shown in the modal
+  let detailsRequest = null;
 
   function getInnerText(string) {
-    const span = document.createElement('span');
-    span.innerHTML = string;
-    string = span.textContent || span.innerText
-    return string.trim();
+    const doc = new DOMParser().parseFromString(string, 'text/html');
+    return doc.body.textContent.trim();
   }
 
-  function navigate(direction) {
-    const imageModalImage = document.querySelector('#imageModal img');
-    const currentImage = document.querySelector(`[data-fullres-img="${imageModalImage.src}"]`);
+  function showMessage(message) {
+    imagesContainer.innerHTML = `<p class="alert alert-info" role="alert">${message}</p>`;
+  }
 
-    // check position of current image and if close to the end, fetch more images
-    const currentImageIndex = Array.from(imagesContainer.children).indexOf(currentImage);
-    if (currentImageIndex > imagesContainer.children.length - 5) {
-      renderImages(10);
+  async function queryCommons(params) {
+    const response = await fetch(COMMONS_API + '&' + new URLSearchParams(params));
+    if (!response.ok) throw new Error('Wikimedia Commons responded with ' + response.status);
+    const data = await response.json();
+    if (data.error) throw new Error(data.error.info);
+    return data;
+  }
+
+  // finds all images linking to this lamning
+  async function fetchPageids() {
+    const params = {
+      list: 'exturlusage',
+      eulimit: 500,
+      eunamespace: 6,
+      euquery: isKmr ? 'kulturarvsdata.se/raa/lamning/html/' + recordId : window.location.host + window.location.pathname,
+    };
+    if (!isKmr) params.euprotocol = 'https';
+
+    const pageids = new Set(); // an image is listed once for each matching link it has
+    let continuation = {};
+    while (continuation) {
+      const data = await queryCommons({ ...params, ...continuation });
+      (data.query?.exturlusage ?? []).forEach(usage => pageids.add(usage.pageid));
+      continuation = data.continue;
     }
 
-    let nextImage = (direction === 'left') ? currentImage.previousSibling : currentImage.nextSibling;
-
-    if (!nextImage) {
-      // pick the first or last image depending on direction
-      nextImage = (direction === 'left') ? imagesContainer.lastChild : imagesContainer.firstChild;
-    }
-
-    showImage(nextImage);
+    // pageids are incremental so this gives us a stable order with the oldest uploads first
+    return [...pageids].sort((a, b) => a - b);
   }
 
-  function showImage(imageElm) {
-    const imageModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('imageModal'));
-    const imageModalHeader = document.querySelector('#imageModal h5');
-    const imageModalImage = document.querySelector('#imageModal img');
-    const imageModalSourceLink = document.querySelector('#imageModal a');
-    const imageModalLicense = document.querySelector('#imageLicense');
-    const imageModalAuthor = document.querySelector('#imageAuthor');
+  function parseImage(page) {
+    const info = page?.imageinfo?.[0];
+    if (!info?.thumburl) return null; // deleted or not possible to display, audio for example
 
-    imageModalHeader.innerText = imageElm.dataset.mHeader;
-    imageModalImage.src = imageElm.dataset.fullresImg;
-    imageModalSourceLink.href = imageElm.dataset.sourceUrl;
-    imageModalLicense.innerText = imageElm.dataset.license;
-    imageModalAuthor.innerText = imageElm.dataset.artist;
-    imageModal.show();
+    const metadata = info.extmetadata ?? {};
+    return {
+      title: getInnerText(metadata.ObjectName?.value ?? '') || 'Okänd',
+      artist: getInnerText(metadata.Artist?.value ?? '') || 'Kunde inte hämta skapare',
+      license: metadata.UsageTerms?.value ?? 'Kunde inte hämta licens',
+      sourceUrl: info.descriptionurl,
+      // we use thumburl instead of the raw files because some file formats like TIFF wont render in browsers
+      largeUrl: info.thumburl,
+      // images smaller than the requested width can't be scaled up, so only ever derive a smaller size
+      thumbUrl: info.width > 250 ? info.thumburl.replace(/\d+px-(?=[^/]*$)/, '250px-') : info.thumburl,
+    };
   }
 
-  fetch(imageLookupURL)
-    .then(data => data.json())
-    .then(data => {
-      if (!data.query.exturlusage.length) {
-        imagesContainer.innerHTML = '';
-        imagesContainer.innerHTML = '<p class="alert alert-info" role="alert">Vi fann inga bilder men du kan hjälpa till att dokumentera denna lämning genom att ladda upp en.</p>';
-        return;
-      }
-
-      const imageModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('imageModal'));
-      const imageModalHeader = document.querySelector('#imageModal h5');
-      const imageModalImage = document.querySelector('#imageModal img');
-      const imageModalSourceLink = document.querySelector('#imageModal a');
-      const imageModalLicense = document.querySelector('#imageLicense');
-      const imageModalAuthor = document.querySelector('#imageAuthor');
-
-      // not removing the old image would result in it being displayed when the modal is used for another image
-      document.querySelector('#imageModal').addEventListener('hidden.bs.modal', () => {
-        imageModalHeader.innerText = 'Laddar...';
-        imageModalImage.src = '';
+  // fetches details for the next batch of images, concurrent callers share the same request
+  function loadNextBatch() {
+    detailsRequest ??= (async () => {
+      const batch = pendingPageids.slice(0, DETAILS_BATCH_SIZE);
+      const data = await queryCommons({
+        prop: 'imageinfo',
+        iiprop: 'url|size|extmetadata',
+        iiurlwidth: 1280,
+        iiextmetadatalanguage: 'sv',
+        iiextmetadatafilter: 'UsageTerms|Artist|ObjectName',
+        pageids: batch.join('|'),
       });
+      images.push(...batch.map(pageid => parseImage(data.query.pages[pageid])).filter(Boolean));
+      pendingPageids = pendingPageids.slice(batch.length);
+    })().finally(() => { detailsRequest = null; });
+    return detailsRequest;
+  }
 
-      if (data.query.exturlusage.length > 1) {
-        const modalBtns = document.querySelectorAll('.image-modal-btn');
-        modalBtns.forEach(btn => {
-          btn.style.display = 'block';
-          btn.addEventListener('click', e => {
-            e.target.id === 'image-modal-navigation-right' ? navigate('next') : navigate('prev');
-          });
-        });
+  // makes sure that at least the given number of images are available, if that many exist
+  async function ensureLoaded(count) {
+    while (images.length < count && pendingPageids.length) {
+      await loadNextBatch();
+    }
+  }
 
-        document.addEventListener('keydown', e => {
-          if (!imageModal._element.classList.contains('show')) return;
-          if (e.key === 'ArrowLeft') {
-            navigate('prev');
-          } else if (e.key === 'ArrowRight') {
-            navigate('next');
-          }
-        });
+  // images are added to the grid in steps to avoid sending too many requests at once to Commons (429 errors)
+  async function renderMoreImages() {
+    moreImagesBtn.disabled = true;
+    try {
+      const target = renderedCount + GRID_PAGE_SIZE;
+      await ensureLoaded(target);
+      if (renderedCount === 0) imagesContainer.innerHTML = ''; // removes the loading spinner
+
+      for (; renderedCount < Math.min(target, images.length); renderedCount++) {
+        const index = renderedCount;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.classList.add('border-0', 'p-0');
+        button.addEventListener('click', () => showImage(index));
+
+        const img = document.createElement('img');
+        img.alt = imageAlt;
+        img.src = images[index].thumbUrl;
+        button.appendChild(img);
+        imagesContainer.appendChild(button);
       }
+    } finally {
+      moreImagesBtn.disabled = false;
+      const hasMore = renderedCount > 0 && (renderedCount < images.length || pendingPageids.length > 0);
+      moreImagesBtn.style.display = hasMore ? 'block' : 'none';
+    }
+  }
 
-      const pageids = data.query.exturlusage.map(usage => usage.pageid).join('|');
-      fetch(imageDetailsEndpoint + pageids)
-        .then(data => data.json())
-        .then(data => {
-          Object.values(data.query.pages).forEach(img => {
-            img = img.imageinfo[0];
-            let imgBtn = document.createElement('button');
-            
-            try {
-              imgBtn.dataset.mHeader = getInnerText(img.extmetadata.ObjectName.value);
-            } catch (error) {
-              imgBtn.dataset.mHeader = 'Okänd';
-            }
+  function showImage(index) {
+    const image = images[index];
+    const total = images.length + pendingPageids.length;
+    currentIndex = index;
 
-            // #TODO this could be done in some neat responsive manner
-            // we use the thumburl instead of the raw files because some file formats like TIFF wont render in browsers
-            imgBtn.dataset.fullresImg = img.thumburl.replace('200px-', '1280px-');
-            imgBtn.dataset.sourceUrl = img.descriptionurl;
-            try {
-              imgBtn.dataset.artist = getInnerText(img.extmetadata.Artist.value);
-            } catch (error) {
-              imgBtn.dataset.artist = 'Kunde inte hämta skapare';
-            }
-            
-            try {
-              imgBtn.dataset.license = img.extmetadata.UsageTerms.value;
-            } catch (error) {
-              imgBtn.dataset.license = 'Kunde inte hämta licens';
-            }
-
-            imgBtn.classList.add(...['border-0', 'p-0']);
-
-            let imgElm = document.createElement('img');
-
-            // we set src during the actual rendering to avoid sending to many requests at once to Commons(429 errors)
-            imgElm.src = '';
-            imgBtn.dataset.imageSrc = img.thumburl;
-
-            imgElm.alt = 'Bild som avbildar kulturlämningen ' + ((fpOrKmr === 'kmr') ? imagesContainer.dataset.lid : imagesContainer.dataset.title) + '.';
-
-            imgBtn.appendChild(imgElm);
-
-            imgBtn.addEventListener('click', e => {
-              showImage(e.target.parentElement);
-            });
-            images.push(imgBtn);
-          });
-          imagesContainer.innerHTML = ''; // removes the loading spinner
-          renderImages(10);
-        });
-
-    }).catch(reason => {
-      imagesContainer.innerHTML = '<p class="alert alert-info" role="alert">Vi fann inga bilder men du kan hjälpa till att dokumentera denna lämning genom att ladda upp en.</p>';
+    modalHeader.innerText = image.title;
+    modalImage.removeAttribute('src'); // don't show the previous image while the next one is loading
+    modalImage.src = image.largeUrl;
+    modalImage.alt = imageAlt;
+    modalSourceLink.href = image.sourceUrl;
+    modalLicense.innerText = image.license;
+    modalAuthor.innerText = image.artist;
+    modalCounter.innerText = `${index + 1} / ${total}`;
+    modalElm.querySelectorAll('.image-modal-btn').forEach(btn => {
+      btn.style.display = total > 1 ? 'block' : 'none';
     });
+    bootstrap.Modal.getOrCreateInstance(modalElm).show();
+  }
+
+  let navigating = false;
+  async function navigate(step) {
+    if (navigating) return;
+    navigating = true;
+    try {
+      const target = currentIndex + step;
+      // going back from the first image leads to the very last one, which requires everything to be loaded
+      await ensureLoaded(target < 0 ? Infinity : target + 1);
+      // the modal could have been closed while we were waiting
+      if (!modalElm.classList.contains('show')) return;
+      showImage((target + images.length) % images.length);
+    } catch (error) {
+      console.error(error); // stay on the current image, the user can try again
+    } finally {
+      navigating = false;
+    }
+  }
+
+  modalElm.querySelector('#image-modal-navigation-left').addEventListener('click', () => navigate(-1));
+  modalElm.querySelector('#image-modal-navigation-right').addEventListener('click', () => navigate(1));
+  document.addEventListener('keydown', e => {
+    if (!modalElm.classList.contains('show')) return;
+    if (e.key === 'ArrowLeft') navigate(-1);
+    if (e.key === 'ArrowRight') navigate(1);
+  });
+
+  // not removing the old image would result in it being displayed when the modal is used for another image
+  modalElm.addEventListener('hidden.bs.modal', () => {
+    modalHeader.innerText = 'Laddar...';
+    modalImage.removeAttribute('src');
+  });
+
+  moreImagesBtn.addEventListener('click', () => renderMoreImages().catch(console.error));
+
+  (async () => {
+    try {
+      pendingPageids = await fetchPageids();
+      await renderMoreImages();
+      if (!images.length) {
+        showMessage('Vi fann inga bilder men du kan hjälpa till att dokumentera denna lämning genom att ladda upp en.');
+      }
+    } catch (error) {
+      console.error(error);
+      showMessage('Bilderna kunde inte hämtas från Wikimedia Commons just nu. Försök igen senare.');
+    }
+  })();
+})();
 </script>
 <style>
 .img-grid img {
@@ -202,6 +230,11 @@
 
 .image-modal-btn:hover, .image-modal-btn:focus, .image-modal-btn:active {
   opacity: 1;
+}
+
+/* touch devices can't hover, always show the buttons there */
+@media (hover: none) {
+  .image-modal-btn { opacity: 1; }
 }
 
 .image-modal-btn:first-child { left: 0; }
